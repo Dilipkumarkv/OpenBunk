@@ -520,7 +520,8 @@ the operator.
 - Fresh SQLite: `alembic upgrade head` → `f2a3b4c5d6e7`; `alembic check` → “No new upgrade
   operations detected.”; `downgrade base` → `upgrade head` round-trip clean
 - Frontend: `npm run lint` (clean), `type-check`, `test` (57 passed), `format:check`, `build` all green
-- CI on the pushed commit: see the run listed below once pushed.
+- CI on the pushed commit: run `50435594396` on `0a77aec` — all three jobs green (lint/type-check/
+  test/format/build, compose rehearsal, backend on PostgreSQL 16 including `alembic check`).
 
 **Still open (environment-dependent):** host-level restore drill, HTTPS/WAF, Android /
 screen-reader / print checks, operator UAT.
