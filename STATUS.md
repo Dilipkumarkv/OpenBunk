@@ -491,13 +491,48 @@ Two CI-only defects found and fixed during the wave: `pg_dump` was given a passw
 on an already-exited one-shot service (now reads `ps -a` exit codes). CI runners are pinned to
 `ubuntu-24.04` so the client major matches `postgres:16`.
 
+## Account recovery & shared rate limiting (2026-12-19)
+
+Closed two of the six gates left open after Wave 0; the other four need a real host, devices or
+the operator.
+
+**Account recovery / PIN reset**
+
+- `POST /api/v1/employees/{id}/pin` (owner + `X-Reauth-Pin`): sets a new 6+ digit PIN, rejects an
+  unchanged PIN (400), revokes every session of the target (including the caller's own on
+  self-reset), clears login/re-auth lockouts, audits `employee.pin_reset`, and is station-scoped
+  (foreign employee → 404).
+- Break-glass CLI `python -m app.reset_pin --station OB-001 --employee EMP-00 --reason "…"` for
+  when nobody can sign in. New PIN from `OPENBUNK_NEW_PIN` or a prompt (never argv); audited with
+  `actor=null`, `payload.channel="cli"`.
+- Settings page: owner-only **Team access** card (staff list, new PIN, authorizing PIN).
+
+**Multi-instance rate limiting**
+
+- New `rate_limit_hits` table (migration `f2a3b4c5d6e7`) replaces the process-local in-memory
+  window in `deps.py`; every API replica enforces against the same rows. Overshoot under
+  simultaneous requests is possible and acceptable (account lockout is the exact control).
+
+**Verification (real commands, 2026-12-19)**
+
+- `backend: .venv\Scripts\python.exe -m pytest -q` → **84 passed, 1 warning** (7 new tests:
+  cross-session rate limit, PIN reset auth/validation/lockout/isolation/audit, CLI reset + weak PIN)
+- Fresh SQLite: `alembic upgrade head` → `f2a3b4c5d6e7`; `alembic check` → “No new upgrade
+  operations detected.”; `downgrade base` → `upgrade head` round-trip clean
+- Frontend: `npm run lint` (clean), `type-check`, `test` (57 passed), `format:check`, `build` all green
+- CI on the pushed commit: see the run listed below once pushed.
+
+**Still open (environment-dependent):** host-level restore drill, HTTPS/WAF, Android /
+screen-reader / print checks, operator UAT.
+
 ## Known limitations
 
 - Sample data remains in signed-out/demo mode by design; in live mode pages read the API
   (closed shifts, recorded sales/receipts/ledger entries only).
 - Buttons that say demo/preview do not perform real business writes.
 - Security posture implemented but **not cleared for real data** — see docs/security-checklist.md
-  (recovery flow, backup-restore drill, multi-instance rate limiting pending).
+  (staging restore drill, HTTPS/WAF, device/screen-reader checks, operator UAT and owner approval
+  pending).
 
 ## Update this file after every phase
 

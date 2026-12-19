@@ -68,7 +68,7 @@ def _clear_failures(db: Session, station_id, employee_code: str) -> None:
 
 @router.post("/session", response_model=SessionTokensOut, status_code=status.HTTP_201_CREATED)
 def create_session(payload: SessionRequest, request: Request, db: Session = Depends(get_db_dep)):
-    enforce_rate_limit(f"session:{request.client.host if request.client else 'unknown'}", settings.RATE_LIMIT_PER_MINUTE)
+    enforce_rate_limit(db, f"session:{request.client.host if request.client else 'unknown'}", settings.RATE_LIMIT_PER_MINUTE)
 
     station = db.query(Station).filter(Station.code == payload.station_code, Station.active.is_(True)).first()
     if station is None:
@@ -100,7 +100,7 @@ def create_session(payload: SessionRequest, request: Request, db: Session = Depe
 
 @router.post("/session/refresh", response_model=SessionTokensOut)
 def refresh_session(payload: RefreshRequest, request: Request, db: Session = Depends(get_db_dep)):
-    enforce_rate_limit(f"refresh:{request.client.host if request.client else 'unknown'}", settings.RATE_LIMIT_PER_MINUTE)
+    enforce_rate_limit(db, f"refresh:{request.client.host if request.client else 'unknown'}", settings.RATE_LIMIT_PER_MINUTE)
     row = db.query(SessionToken).filter(SessionToken.token_hash == hash_token(payload.refresh_token), SessionToken.kind == "refresh").first()
     if row is None:
         raise ApiError(401, "Invalid refresh token")

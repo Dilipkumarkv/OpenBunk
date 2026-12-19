@@ -1,7 +1,5 @@
 """Shared dependencies: DB session, pagination, auth, roles, re-auth, rate limiting."""
 
-import time
-from collections import defaultdict, deque
 from collections.abc import Generator
 from datetime import timedelta, timezone
 
@@ -136,18 +134,40 @@ def require_reauth(
     return employee
 
 
-# --- Simple in-memory rate limit (single instance). ---
-_hits: dict[str, deque[float]] = defaultdict(deque)
+# --- Shared sliding-window rate limit (database-backed). ---
+# Every API replica enforces against the same rows, so limits hold when more than
+# one instance runs. Keys are short-lived (per client IP per endpoint) and rows
+# outside the window are pruned on use.
+RATE_LIMIT_WINDOW_SECONDS = 60
+RATE_LIMIT_PRUNE_SECONDS = 600
 
 
-def enforce_rate_limit(key: str, limit_per_minute: int) -> None:
-    now = time.monotonic()
-    window = _hits[key]
-    while window and now - window[0] > 60:
-        window.popleft()
-    if len(window) >= limit_per_minute:
+def enforce_rate_limit(db: Session, key: str, limit_per_minute: int) -> None:
+    """Reject the request with 429 once `key` exceeded `limit_per_minute` per minute.
+
+    Not perfectly atomic under concurrent requests from several replicas at the
+    same instant (a small overshoot is possible), which is acceptable for a
+    coarse login throttle; lockout by account is the exact control.
+    """
+    from sqlalchemy import func
+
+    from .models import RateLimitHit
+
+    now = utcnow()
+    cutoff = now - timedelta(seconds=RATE_LIMIT_WINDOW_SECONDS)
+    db.query(RateLimitHit).filter(RateLimitHit.key == key, RateLimitHit.hit_at < cutoff).delete(
+        synchronize_session=False
+    )
+    # Opportunistic global prune keeps the table bounded even for one-off keys.
+    db.query(RateLimitHit).filter(
+        RateLimitHit.hit_at < now - timedelta(seconds=RATE_LIMIT_PRUNE_SECONDS)
+    ).delete(synchronize_session=False)
+    hits = db.query(func.count(RateLimitHit.id)).filter(RateLimitHit.key == key).scalar() or 0
+    if hits >= limit_per_minute:
+        db.commit()
         raise ApiError(429, "Too many requests")
-    window.append(now)
+    db.add(RateLimitHit(key=key, hit_at=now))
+    db.commit()
 
 
 def audit(db, *, station_id, action: str, entity_type: str, entity_id=None, reason=None, payload=None, actor=None):

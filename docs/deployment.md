@@ -40,6 +40,9 @@ Internet ─────────►│ Caddy (TLS)  │  (automatic HTTPS, L
 
 - Database never published; only `web` (via Caddy on 443) is internet-facing.
 - `web` container binds `127.0.0.1:8080` only — Caddy proxies to it over localhost.
+- Rate limits for `/session` and `/session/refresh` are stored in the database, so they hold across
+  multiple API replicas (a small overshoot is possible under simultaneous requests; account
+  lockout is the exact control).
 - Secrets via environment file/secret store, never in images.
 - Containers run as non-root (API user `app`, nginx-unprivileged uid 101 on port 8080); images pinned by minor tag (`python:3.14-slim`, `nginxinc/nginx-unprivileged:1.27-alpine`, `postgres:16-alpine`) — pin to digests for strict production use.
 
@@ -267,7 +270,15 @@ Example daily cron (root crontab):
 
 - Session tokens: revoke per employee via `DELETE /api/v1/employees/{id}`, or wipe all sessions: `docker compose exec db psql -U openbunk -c "UPDATE session_tokens SET revoked_at = now()"`.
 - DB password: rotate in Postgres (`ALTER USER openbunk PASSWORD …`), update `.env`, recreate api/web containers; the password lives only in env vars.
-- PIN reset: no self-service flow yet — owner re-creates the employee or resets via a re-seed run (planned: owner-side PIN reset endpoint).
+- PIN reset (account recovery):
+  - In the app: an owner opens **Settings → Team access**, or calls
+    `POST /api/v1/employees/{id}/pin` with `X-Reauth-Pin` and `{"pin": "<new 6+ digit PIN>"}`.
+    The target's sessions are revoked and lockouts cleared; audited as `employee.pin_reset`.
+  - Break-glass (nobody can sign in, e.g. the last owner forgot their PIN): on the host run
+    `docker compose exec -T api python -m app.reset_pin --station OB-001 --employee EMP-00 --reason "owner forgot PIN"`,
+    then enter the new PIN at the prompt (or set `OPENBUNK_NEW_PIN`). Host access is already
+    privileged; this is audited with `actor=null` and `payload.channel="cli"`. Verify afterwards
+    that a fresh sign-in works, then re-check the audit trail as owner.
 
 ## 15. Incident response
 

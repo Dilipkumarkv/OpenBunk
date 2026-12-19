@@ -10,6 +10,7 @@ Any access outside this matrix returns 403 (or 404 for foreign-station resources
 | `GET /employees` staff list                   |   ✓   |         |         |            |         |
 | `POST /employees` create staff                |   ✓   |         |         |            |         |
 | `PUT /employees/{id}/role` (+ re-auth)        |   ✓   |         |         |            |         |
+| `POST /employees/{id}/pin` reset (+ re-auth)  |   ✓   |         |         |            |         |
 | `DELETE /employees/{id}` offboard (+ re-auth) |   ✓   |         |         |            |         |
 | `GET /fuel-products` `/tanks` `/nozzles`      |   ✓   |    ✓    |    ✓    |     ✓      |    ✓    |
 | `POST /fuel-products` `/tanks` `/nozzles`     |   ✓   |    ✓    |         |            |         |
@@ -35,5 +36,7 @@ Notes:
 
 - Station scoping is mandatory on every query (cross-station access returns 404/empty).
 - `+ re-auth` endpoints additionally require the caller's PIN in the `X-Reauth-Pin` header.
+- A PIN reset revokes every session of the target employee (including the caller's own when
+  self-resetting) and clears login/re-auth lockouts; it is audited as `employee.pin_reset`.
 - Auditor is read-only: reports and audit trail exclusively.
 - Accountant is financial: reports, credit ledger, sales list; no dispenser/meter edits.

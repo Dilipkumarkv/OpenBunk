@@ -17,6 +17,12 @@ or CI; unchecked items block production use.
       `ENVIRONMENT=production` seeding refuses to create employees without an explicit PIN, and
       rejects weak/default PINs of any length under 6 digits
 - [x] Last-owner guards: the final active owner cannot be offboarded or demoted (audited refusals)
+- [x] Account recovery: an owner can reset a staff PIN (`POST /employees/{id}/pin`, re-auth,
+      audited `employee.pin_reset`); the target's sessions are revoked and lockouts cleared.
+      Break-glass CLI (`python -m app.reset_pin`) covers a lost owner PIN (host access required,
+      audited with actor=null) — see docs/deployment.md §14
+- [x] Login/refresh throttling is shared across API replicas via the database
+      (`rate_limit_hits` table), so limits hold when more than one instance runs
 
 ## Authorization
 
@@ -63,12 +69,11 @@ or CI; unchecked items block production use.
 
 ## Still pending (block real-data use)
 
-- [ ] Account recovery / PIN reset flow — pending (document break-glass owner procedure)
 - [ ] Backup restore drill on a real staging host — automated test passes; host-level drill pending
 - [ ] HTTPS termination + WAF — deployment concern; HSTS header present but only honoured over TLS
-- [ ] Rate limiter is single-instance in-memory — single replica only, or move to Redis
 - [ ] Android device, screen-reader and printed-sheet verification — not executable in this environment
 - [ ] Operator UAT with dummy data and written feedback
 
-**Gate status: NOT CLEARED for real data** (6 items pending). Wave 0 closed the seven P0 audit
-blockers at the code/test level; the open items are deployment and field verification.
+**Gate status: NOT CLEARED for real data** (4 items pending). Account recovery and the
+multi-replica rate limiter were closed on 2026-12-19; the remaining items are deployment and field
+verification that need a real host, devices, and the operator.

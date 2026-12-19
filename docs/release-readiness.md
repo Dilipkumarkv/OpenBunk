@@ -46,7 +46,8 @@ operator-facing hardware/dispenser path is absent by design.
 - No staging/production host; HTTPS unverified; restore drill done on SQLite only (Postgres pending staging).
 - Dispenser/hardware integration does not exist (irrelevant for current scope; meter is manual).
 - No sales-entry screen (sales arrive via API/seed only); no payment gateway by design.
-- No account recovery/PIN reset; no multi-instance rate limiting; no RLS at Postgres level.
+- No RLS at Postgres level (station scoping is enforced by per-query filters). Account recovery
+  and multi-instance rate limiting were closed 2026-12-19 (see STATUS.md).
 - No bundled demo data; with no reachable backend the UI shows empty states and sign-in guidance.
 - Not cleared for real data (`docs/security-checklist.md`).
 

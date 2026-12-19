@@ -1,5 +1,8 @@
+import pytest
 from conftest import auth
+from uuid import uuid4
 
+from app.db import SessionLocal
 from app.deps import enforce_rate_limit
 from app.errors import ApiError
 
@@ -80,12 +83,13 @@ def test_logout_revokes_both_tokens(client):
     assert client.post("/api/v1/session/refresh", json={"refresh_token": body["refresh_token"]}).status_code == 401
 
 
-def test_rate_limit_enforced():
-    key = "unit-test-bucket"
-    enforce_rate_limit(key, 2)
-    enforce_rate_limit(key, 2)
-    try:
-        enforce_rate_limit(key, 2)
-        assert False, "expected rate limit"
-    except ApiError as e:
-        assert e.status_code == 429
+def test_rate_limit_enforced_across_sessions():
+    """Separate DB sessions stand in for separate API replicas sharing one limit."""
+    key = f"unit-test-bucket-{uuid4()}"
+    with SessionLocal() as replica_a:
+        enforce_rate_limit(replica_a, key, 2)
+        enforce_rate_limit(replica_a, key, 2)
+    with SessionLocal() as replica_b:
+        with pytest.raises(ApiError) as raised:
+            enforce_rate_limit(replica_b, key, 2)
+        assert raised.value.status_code == 429

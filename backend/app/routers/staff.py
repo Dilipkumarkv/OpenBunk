@@ -5,9 +5,9 @@ from sqlalchemy.orm import Session
 
 from ..deps import audit, get_db_dep, require_reauth, require_roles
 from ..errors import ApiError
-from ..models import Employee
-from ..schemas import EmployeeCreate, EmployeeOut, EmployeeRoleUpdate
-from ..security import hash_pin
+from ..models import Employee, LoginAttempt, ReauthAttempt, SessionToken, utcnow
+from ..schemas import EmployeeCreate, EmployeeOut, EmployeePinReset, EmployeeRoleUpdate
+from ..security import hash_pin, verify_pin
 
 router = APIRouter(tags=["staff"])
 
@@ -89,6 +89,51 @@ def update_role(
     db.commit()
     db.refresh(target)
     return target
+
+
+@router.post("/employees/{employee_id}/pin", status_code=status.HTTP_204_NO_CONTENT)
+def reset_pin(
+    employee_id: UUID,
+    payload: EmployeePinReset,
+    employee: Employee = Depends(require_roles("owner")),
+    _: Employee = Depends(require_reauth),
+    db: Session = Depends(get_db_dep),
+):
+    """Account recovery: an owner sets a new PIN for a staff member.
+
+    Revokes every session of the target (including the caller's own if resetting
+    themselves) and clears login/re-auth lockouts so the new PIN works at once.
+    """
+    target = db.get(Employee, employee_id)
+    if target is None or target.station_id != employee.station_id:
+        raise ApiError(404, "Employee not found")
+    if not target.active:
+        raise ApiError(409, "Employee is offboarded")
+    if verify_pin(payload.pin, target.pin_hash):
+        raise ApiError(400, "New PIN must differ from the current PIN")
+
+    target.pin_hash = hash_pin(payload.pin)
+    revoked = (
+        db.query(SessionToken)
+        .filter(SessionToken.employee_id == target.id, SessionToken.revoked_at.is_(None))
+        .update({"revoked_at": utcnow()})
+    )
+    db.query(LoginAttempt).filter(
+        LoginAttempt.station_id == employee.station_id,
+        LoginAttempt.employee_code == target.code,
+    ).delete()
+    db.query(ReauthAttempt).filter(ReauthAttempt.employee_id == target.id).delete()
+    audit(
+        db,
+        station_id=employee.station_id,
+        action="employee.pin_reset",
+        entity_type="employee",
+        entity_id=target.id,
+        payload={"sessions_revoked": revoked, "self": target.id == employee.id},
+        actor=employee.id,
+    )
+    db.commit()
+    return
 
 
 @router.delete("/employees/{employee_id}", status_code=status.HTTP_204_NO_CONTENT)

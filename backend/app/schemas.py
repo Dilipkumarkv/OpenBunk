@@ -67,6 +67,19 @@ class EmployeeRoleUpdate(BaseModel):
     role: Literal["owner", "manager", "cashier", "accountant", "auditor"]
 
 
+class EmployeePinReset(BaseModel):
+    """Owner-side PIN reset. The new PIN is never echoed back."""
+
+    pin: str = Field(min_length=6, max_length=64)
+
+    @field_validator("pin")
+    @classmethod
+    def pin_is_digits(cls, value: str) -> str:
+        if not value.isdigit():
+            raise ValueError("PIN must contain digits only")
+        return value
+
+
 # ---------- Station ----------
 class StationOut(ORMModel):
     id: UUID
